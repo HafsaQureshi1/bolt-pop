@@ -1,0 +1,9 @@
+{
+  "appId": "com.hafsa.bolt_pop_3d",
+  "appName": "Bolt Pop",
+  "webDir": "www",
+  "backgroundColor": "#ffffff",
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
+}

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#ffffff">
+<title>Bolt Pop</title>
+<link rel="icon" href="img/icon.png">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<style>
+  /* 8-point spacing. In play the shape leads. Flat, bright colour: no blur, no gradients on controls. */
+  @font-face { font-family: "Plus Jakarta Sans"; font-weight: 200 800; src: url(fonts/jakarta-latin.woff2) format("woff2"); font-display: block; }
+  /* Type: 28 name, 20 dialog, 16 title, 15 button, 14 body, 13 small. Weights 500, 600 and 700. */
+  :root { --ink: #172033; --soft: #56627a; --line: #e4e9f1; --surface: #fff; --brand: #ff4d00; --go: #ffd400; --go-deep: #e39a00; --gold: #ffb300;
+    --lift: 0 0 0 1px rgba(23,32,51,.05), 0 5px 14px -3px rgba(23,32,51,.16);
+    --top: max(clamp(18px, 4vh, 36px), calc(env(safe-area-inset-top) + 10px)); --end: max(clamp(24px, 5.5vh, 52px), calc(env(safe-area-inset-bottom) + 16px)); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #fff; }
+  body { font-family: "Plus Jakarta Sans", system-ui, sans-serif; font-weight: 500; word-spacing: .1em; color: var(--ink); user-select: none; -webkit-user-select: none; }
+  #bg { position: fixed; inset: 0; overflow: hidden; background: linear-gradient(#bfe4ff, #e6f5ff 30%, #fff 62%, #fff4d9); }
+  #bg i { position: absolute; left: 50%; top: 52%; border-radius: 50%; transform: translate(-50%,-50%); background: #fff; opacity: .34; width: 150vmin; height: 150vmin; }
+  #bg i:nth-child(2) { width: 112vmin; height: 112vmin; opacity: .42; }
+  #bg i:nth-child(3) { width: 76vmin; height: 76vmin; opacity: .6; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  button { font-family: inherit; color: inherit; border: 0; cursor: pointer; padding: 0; background: none; }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .screen { position: fixed; inset: 0; display: none; pointer-events: none; }
+  body[data-screen=splash] #splash, body[data-screen=menu] #menu, body[data-screen=levels] #levels, body[data-screen=game] #hud { display: flex; }
+  body[data-screen=levels] #view { visibility: hidden; }
+  body:not([data-screen=game]) > .cap { display: none; }
+  .round { width: 44px; height: 44px; border-radius: 50%; background: var(--surface); box-shadow: var(--lift); pointer-events: auto; display: grid; place-items: center; transition: transform .12s, background .12s; flex: none; }
+  .round:active { transform: scale(.92); }
+  .round svg { width: 20px; height: 20px; }
+  .wave, .quiet .mute { display: block; } .mute, .quiet .wave { display: none; }
+  h1, h2 { margin: 0; font-weight: 700; letter-spacing: -.2px; line-height: 1.2; }
+  .row { display: flex; align-items: center; justify-content: space-between; width: 100%; max-width: 520px; margin: 0 auto; padding: 0 20px; }
+
+  /* Splash */
+  #splash { flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 17vh; }
+  .word { display: inline-flex; align-items: center; font-size: 36px; font-weight: 800; letter-spacing: -1px; line-height: 1; word-spacing: 0; }
+  .word em { font-style: normal; color: var(--brand); margin-left: 9px; display: inline-flex; align-items: center; }
+  .word u { position: relative; text-decoration: none; width: 21px; height: 21px; margin: 5px 1.5px 0; border-radius: 50%; background: var(--c); box-shadow: 0 3px 0 var(--e); }
+  .word u::before, .word u::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 3px; margin: -1.5px -6px; border-radius: 2px; background: var(--e); transform: rotate(45deg); }
+  .word u::after { transform: rotate(-45deg); }
+  .tag { color: var(--soft); font-size: 14px; font-weight: 600; line-height: 1.4; }
+  #splash .word { font-size: 42px; margin-bottom: 14px; animation: up .5s .5s both; }
+  #splash .word u { width: 25px; height: 25px; }
+  #splash .tag { animation: up .5s .65s both; }
+  .load { width: 176px; height: 14px; padding: 3px; border-radius: 8px; background: #fff; box-shadow: var(--lift); margin-top: 30px; animation: up .5s .75s both; }
+  .load i { display: block; height: 100%; border-radius: 5px; background: var(--brand); animation: load 2.1s .4s cubic-bezier(.5,0,.3,1) both; }
+  @keyframes pop { from { transform: scale(.4) rotate(-14deg); opacity: 0; } }
+  @keyframes up { from { transform: translateY(12px); opacity: 0; } }
+  @keyframes load { from { width: 0; } to { width: 100%; } }
+
+  /* Menu */
+  #menu { flex-direction: column; align-items: center; padding: var(--top) 20px max(24px, calc(env(safe-area-inset-bottom) + 16px)); }
+  #menu .row { padding: 0; }
+  #brand { text-align: center; margin-top: clamp(8px, 2.6vh, 28px); }
+  #brand .tag { margin-top: 4px; }
+  #dock { margin-top: auto; pointer-events: auto; width: 100%; max-width: 380px; padding: 14px; border-radius: 30px; background: #fff; box-shadow: 0 0 0 1px rgba(23,32,51,.04), 0 18px 40px -12px rgba(23,32,51,.28); }
+  #pill { width: 100%; display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 12px 0 10px; border-radius: 20px; background: #f3f7fc; text-align: left; transition: transform .12s; }
+  #pill:active { transform: scale(.98); }
+  #lv { flex: none; width: 42px; height: 42px; border-radius: 14px; background: var(--brand); color: var(--ink); display: grid; place-items: center; font-size: 17px; font-weight: 800; box-shadow: 0 3px 0 #b93400; }
+  #pill .mid { flex: 1; min-width: 0; }
+  #pill small { display: block; white-space: nowrap; font-size: 13px; font-weight: 700; color: var(--ink); margin-bottom: 6px; }
+  #pill .track { display: block; height: 7px; border-radius: 4px; background: #dde6f1; overflow: hidden; }
+  #pill .track i { display: block; height: 100%; border-radius: 4px; background: var(--brand); }
+  #pill .got { display: flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 700; }
+  #pill .gold, .stars .on, .tile .on { fill: var(--gold); stroke: none; }
+  #pill svg { width: 18px; height: 18px; }
+  #pill .chev { color: var(--soft); width: 16px; }
+  #play { margin-top: 12px; margin-bottom: 5px; pointer-events: auto; width: 100%; height: 56px; border-radius: 20px; color: var(--ink); font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--go); box-shadow: 0 5px 0 var(--go-deep); transition: transform .1s, box-shadow .1s; }
+  #play:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--go-deep); }
+  #play svg { width: 18px; height: 18px; fill: var(--ink); stroke: var(--ink); }
+
+  /* Levels */
+  #levels { flex-direction: column; padding-top: var(--top); pointer-events: auto; }
+  #levels h1 { font-size: 16px; }
+  #grid { flex: 1; overflow-y: auto; width: 100%; max-width: 520px; margin: 16px auto 0; padding: 8px 20px 40px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-content: start; }
+  .tile { aspect-ratio: 1; border-radius: 20px; background: var(--surface); box-shadow: var(--lift); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; transition: transform .1s; }
+  .tile:active { transform: scale(.95); }
+  .tile b { font-size: 16px; line-height: 1; font-weight: 700; }
+  .tile span { display: flex; gap: 2px; }
+  .tile span svg { width: 13px; height: 13px; stroke: none; fill: #d5dce7; }
+  .tile.now { background: var(--go); color: var(--ink); box-shadow: 0 5px 0 var(--go-deep); }
+  .tile.now span svg { fill: rgba(23,32,51,.22); } .tile.now span .on { fill: var(--ink); }
+  .tile.shut { cursor: default; color: rgba(23,32,51,.34); background: rgba(23,32,51,.045); box-shadow: none; }
+  .lock { width: 22px; height: 22px; }
+
+  /* Play */
+  #hud { flex-direction: column; padding-top: var(--top); }
+  #title { font-size: 20px; text-align: center; margin-bottom: 7px; }
+  .bar { width: 116px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 0 auto; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--brand); transition: width .35s ease-out; }
+  .stands { display: flex; justify-content: center; --w: min(70px, calc((100vw - 82px) / 4)); gap: 14px; margin-top: clamp(6px, 1.4vh, 14px); }
+  /* Boxes, lids and caps are pictures rendered from real 3D at start-up (makeSprites in app.js). */
+  .stand { width: var(--w); height: calc(var(--w) * 1.2286); position: relative; }
+  .locked { pointer-events: auto; background: center / 100% 100% no-repeat; display: grid; place-items: center; }
+  .locked i { width: 36%; aspect-ratio: 1; margin-top: 3%; border-radius: 50%; background: #7d8997; display: grid; place-items: center; }
+  .locked svg { width: 58%; height: 58%; color: #fff; fill: #fff; stroke-width: 2.6; }
+  .locked svg path { fill: none; }
+  .box { position: absolute; inset: 0; background: var(--body) center / 100% 100% no-repeat; filter: drop-shadow(0 7px 6px rgba(23,32,51,.2)); transition: transform .42s cubic-bezier(.25,1.45,.45,1), opacity .25s; }
+  .box.off { transform: translateY(26px) scale(.5); opacity: 0; }
+  .box.gone { transform: translateY(-120px) scale(.7) rotate(-5deg); opacity: 0; transition: transform .4s cubic-bezier(.5,-.3,.8,.5), opacity .18s .22s; }
+  .box.bump { animation: bump .26s ease-out; }
+  @keyframes bump { 35% { transform: translateY(4px) scale(1.04,.94); } 70% { transform: translateY(-2px) scale(.98,1.03); } }
+  .sock { position: absolute; width: 22%; aspect-ratio: 1; margin: -11%; }
+  .lid { z-index: 9; position: absolute; inset: 0; opacity: 0; transform: translateY(-40px) rotate(-8deg); transition: transform .26s cubic-bezier(.4,0,.5,1.5), opacity .1s; background: var(--cover) center / 100% 100% no-repeat; }
+  .box.shut .lid { opacity: 1; transform: none; }
+  .tray { display: flex; justify-content: center; margin-top: 10px; }
+  /* Tray: just five small empty places. */
+  .slots { display: flex; gap: 15px; position: relative; }
+  .slot { width: 20px; height: 20px; border-radius: 50%; background: rgba(23,32,51,.13); box-shadow: inset 0 1.5px 2.5px rgba(23,32,51,.22); }
+  .slots.warn .slot { animation: warn 1s ease-in-out infinite alternate; }
+  @keyframes warn { to { box-shadow: inset 0 2px 4px rgba(120,0,30,.4), 0 0 0 2px #ff1744; } }
+  .more { position: absolute; left: calc(100% + 14px); top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--soft); }
+  .more:empty { display: none; }
+  .more svg { width: 15px; height: 15px; fill: currentColor; stroke: none; }
+  .cap { position: fixed; left: 0; top: 0; width: 23px; height: 23px; margin: -11.5px; pointer-events: none; z-index: 5; background: var(--cap) center / 100% 100% no-repeat; }
+  .box .cap { position: absolute; width: calc(var(--w) * .275); height: calc(var(--w) * .275); margin: calc(var(--w) * -.1375); animation: seat .24s ease-out; }
+  @keyframes seat { 0% { transform: scale(1.35); } 60% { transform: scale(.9); } }
+  .spark { position: fixed; left: 0; top: 0; width: 7px; height: 7px; margin: -3px; border-radius: 2px; pointer-events: none; z-index: 6; }
+  #foot { margin-top: auto; display: flex; justify-content: center; gap: 20px; padding-bottom: var(--end); }
+  .act { width: 52px; height: 52px; border-radius: 50%; pointer-events: auto; display: grid; place-items: center; transition: transform .1s, box-shadow .1s; }
+  .act svg { width: 23px; height: 23px; stroke-width: 2.2; }
+  .act { background: var(--surface); box-shadow: var(--lift); }
+  .act.main { color: var(--brand); }
+  .act:active { transform: scale(.93); }
+  .act:disabled { color: #a7aec2; background: rgba(23,32,51,.05); box-shadow: none; cursor: default; transform: none; }
+  #hint { position: absolute; left: 50%; bottom: calc(var(--end) + 70px); transform: translateX(-50%); color: var(--soft); font-size: 13px; font-weight: 500; white-space: nowrap; transition: opacity .4s; }
+
+  /* Dialogs */
+  .over { position: fixed; inset: 0; display: none; place-items: center; background: rgba(22,33,58,.46); z-index: 20; padding: 16px; }
+  .over.on { display: grid; }
+  .panel { width: 100%; max-width: 312px; max-height: 100%; overflow: auto; background: #fff; border-radius: 28px; padding: 32px 24px 24px; text-align: center; box-shadow: 0 24px 60px rgba(22,33,58,.35); animation: rise .34s cubic-bezier(.3,1.5,.5,1); }
+  @keyframes rise { from { transform: scale(.85); opacity: 0; } }
+  .panel h2 { margin-bottom: 8px; font-size: 20px; }
+  .panel p { margin: 0 0 24px; color: #5d6a80; font-size: 14px; font-weight: 500; line-height: 1.5; }
+  .stars { display: flex; justify-content: center; gap: 6px; margin-bottom: 16px; }
+  .stars svg { width: 50px; height: 50px; stroke: none; fill: #e3e8ef; }
+  .stars svg:nth-child(2) { transform: translateY(-8px) scale(1.12); }
+  .stars .on { animation: pop .5s cubic-bezier(.3,1.8,.5,1) both; }
+  .go { display: block; width: 100%; height: 52px; border-radius: 18px; font-weight: 700; font-size: 15px; color: var(--ink); background: var(--go); box-shadow: 0 4px 0 var(--go-deep); margin: 0 0 14px; }
+  .go.alt { color: var(--ink); background: #f1f3fa; box-shadow: none; }
+  .go:last-child { margin: 0; }
+  #help .panel { max-width: 360px; text-align: left; padding-top: 28px; }
+  .step { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; font-size: 14px; font-weight: 500; line-height: 1.4; }
+  .step span { flex: none; width: 40px; height: 40px; border-radius: 14px; background: #fff1b8; color: var(--ink); display: grid; place-items: center; }
+  .step svg { width: 21px; height: 21px; }
+  #help h2 { margin-bottom: 20px; }
+  @media (max-height: 600px) { .tray { margin-top: 14px; } #brand .tag, #hint { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .box, .lid, .lid svg { transition-duration: .01s; } .slots.warn .slot { animation: none; box-shadow: 0 0 0 2px #ff1744; } }
+</style>
+</head>
+<body data-screen="splash">
+<div id="bg"><i></i><i></i><i></i></div>
+<canvas id="view"></canvas>
+
+<div class="screen" id="splash"><div class="word">B<u style="--c:#0055ff;--e:#002a8f"></u>lt<em>P<u style="--c:#ffd400;--e:#a87c00"></u>p</em></div><div class="tag">Unscrew. Sort. Drop.</div><div class="load"><i></i></div></div>
+
+<div class="screen" id="menu">
+  <div class="row">
+    <button class="round" id="helpBtn" aria-label="How to play"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5"/><path d="M12 17.6v.1" stroke-width="3"/></svg></button>
+    <button class="round snd" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/><path class="mute" d="m17 9.5 5 5m0-5-5 5"/></svg></button>
+  </div>
+  <div id="brand"><div class="word">B<u style="--c:#0055ff;--e:#002a8f"></u>lt<em>P<u style="--c:#ffd400;--e:#a87c00"></u>p</em></div><div class="tag">Unscrew. Sort. Drop.</div></div>
+  <div id="dock">
+    <button id="pill" aria-label="All levels"><span id="lv">1</span><span class="mid"><small id="done">0 / 60 levels</small><span class="track"><i id="track"></i></span></span><span class="got"><svg class="gold" viewBox="0 0 24 24"><path d="M12 2.6l2.8 6 6.5.8-4.8 4.5 1.3 6.5L12 17.2l-5.8 3.2 1.3-6.5L2.7 9.4l6.5-.8z"/></svg><span id="st">0</span></span><svg class="chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+    <button id="play"><svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg><span>Play</span></button>
+  </div>
+</div>
+
+<div class="screen" id="levels">
+  <div class="row"><button class="round" id="mapBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><h1>Levels</h1><span style="width:44px"></span></div>
+  <div id="grid"></div>
+</div>
+
+<div class="screen" id="hud">
+  <div class="row">
+    <button class="round" id="back" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+    <div><h1 id="title">Level 1</h1><div class="bar"><i id="prog"></i></div></div>
+    <button class="round snd" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/><path class="mute" d="m17 9.5 5 5m0-5-5 5"/></svg></button>
+  </div>
+  <div class="stands" id="stands"></div>
+  <div class="tray"><div class="slots" id="slots"></div></div>
+  <div id="hint">Drag to turn. Tap a screw.</div>
+  <div id="foot">
+    <button class="act main" id="slot" aria-label="Add one tray slot, costs a star" title="Add one tray slot (costs a star)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M12 7.8v8.4M7.8 12h8.4"/></svg></button>
+    <button class="act plain" id="restart" aria-label="Restart" title="Restart"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4 9.2"/><path d="M4 4v5.2h5.2"/></svg></button>
+  </div>
+</div>
+
+<div class="over" id="over"><div class="panel" id="panel"></div></div>
+<div class="over" id="help"><div class="panel">
+  <h2>How to Play</h2>
+  <div class="step"><span><svg viewBox="0 0 24 24"><path d="M3 12a9 4 0 1 0 9-4M8 4.5 12 8l-4 3.5"/></svg></span>Drag to turn the shape. Screws hide on every side.</div>
+  <div class="step"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></span>Tap a screw. It flies to the box of its colour.</div>
+  <div class="step"><span><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/></svg></span>No box for it? It waits in the tray. Keep the tray from filling up.</div>
+  <div class="step"><span><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></span>A screw under another part is stuck. Take that part off first.</div>
+  <div class="step"><span><svg viewBox="0 0 24 24"><path d="M12 4v14m-6-6 6 6 6-6"/></svg></span>With its last screw out a part drops. Drop every part to win.</div>
+  <div class="step"><span><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="8" rx="4"/><path d="M12 10v4m-2-2h4"/></svg></span>Stuck? The plus button adds a tray slot. It costs a star.</div>
+  <button class="go" id="helpOk">Got it</button>
+</div></div>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
