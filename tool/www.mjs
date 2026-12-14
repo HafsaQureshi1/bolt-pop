@@ -51,8 +51,15 @@ if (fs.existsSync(droid)) {
     if (!x.includes('windowSplashScreenBackground')) x = x.replace(/(<style name="AppTheme.NoActionBarLaunch"[^>]*>)/, '$1\n        <item name="windowSplashScreenBackground">@android:color/white</item>\n        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>\n        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>');
     return x;
   });
-  // Sign the release APK with the debug key, as Flutter does by default (fine for
-  // installing by hand; the Play Store needs your own key).
-  edit('../../build.gradle', (x) => (x.includes('signingConfig ') ? x : x.replace('release {', 'release {\n            signingConfig signingConfigs.debug')));
+  // Release signing: the upload key shared by all games (%USERPROFILE%/upload-key/upload.properties,
+  // made by make-upload-key.ps1); the debug key when that file is missing. SDK 36 for Play.
+  edit('../../build.gradle', (x) => {
+    if (x.includes('uploadProps')) return x;
+    x = x.replace("apply plugin: 'com.android.application'\n", "apply plugin: 'com.android.application'\n\ndef uploadProps = new Properties()\ndef uploadFile = new File(System.getProperty('user.home'), 'upload-key/upload.properties')\nif (uploadFile.exists()) uploadFile.withInputStream { uploadProps.load(it) }\n");
+    x = x.replace(/\n\s*signingConfig signingConfigs\.debug/, '');
+    return x.replace('    buildTypes {\n        release {', "    signingConfigs {\n        release {\n            if (uploadFile.exists()) {\n                storeFile file(uploadProps['storeFile'])\n                storePassword uploadProps['storePassword']\n                keyAlias uploadProps['keyAlias']\n                keyPassword uploadProps['keyPassword']\n            }\n        }\n    }\n    buildTypes {\n        release {\n            signingConfig uploadFile.exists() ? signingConfigs.release : signingConfigs.debug");
+  });
+  edit('../../../variables.gradle', (x) => x.replace(/compileSdkVersion = \d+/, 'compileSdkVersion = 36').replace(/targetSdkVersion = \d+/, 'targetSdkVersion = 36'));
+  edit('../../../gradle.properties', (x) => (x.includes('suppressUnsupportedCompileSdk') ? x : x.trimEnd() + '\nandroid.suppressUnsupportedCompileSdk=36\n'));
   console.log('android set up');
 }

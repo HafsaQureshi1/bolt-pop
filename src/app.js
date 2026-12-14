@@ -51,9 +51,42 @@ document.querySelectorAll('.snd').forEach((b) => (b.onclick = () => { save.sound
 showSound();
 
 // ---------- Scene ----------
+/* Phones whose Android System WebView is very old cannot create WebGL2, which the 3D game needs.
+   Instead of a blank screen, say so and link to the update. (?nogl2 shows this screen for testing.) */
+const HAS_GL2 = !new URLSearchParams(location.search).has('nogl2') && (() => {
+  try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+})();
+if (!HAS_GL2) {
+  const box = document.createElement('div');
+  box.setAttribute('role', 'alert');
+  box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center;background:#fff;color:#172033;font-family:Plus Jakarta Sans,system-ui,sans-serif';
+  box.innerHTML = '<div style="font-size:26px;font-weight:800">Update needed</div>'
+    + '<p style="max-width:300px;margin:0;font-size:14px;line-height:1.55;color:#56627a">This game needs a newer <b>Android System WebView</b>. Update it from the Play Store, then open the game again.</p>'
+    + '<a href="https://play.google.com/store/apps/details?id=com.google.android.webview" style="margin-top:8px;padding:15px 28px;border-radius:18px;background:#ffd400;color:#172033;font-weight:700;font-size:16px;text-decoration:none;box-shadow:0 4px 0 #e39a00">Open Play Store</a>';
+  document.body.appendChild(box);
+  throw new Error('WebGL2 not available');
+}
 const canvas = $('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+/* Device tiers: the same look everywhere; weaker phones start at a lower resolution (which adapts while
+   playing) and a smaller shadow map. ?tier=low|mid|high forces one for testing. */
+const TIER = (() => {
+  const forced = new URLSearchParams(location.search).get('tier');
+  if (['low', 'mid', 'high'].includes(forced)) return forced;
+  const mobile = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
+  if (!mobile) return 'high';
+  let gpu = '';
+  try { const gl = document.createElement('canvas').getContext('webgl'), x = gl.getExtension('WEBGL_debug_renderer_info'); gpu = ((x && gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) || '').toLowerCase(); } catch { /* unknown */ }
+  const adreno = gpu.match(/adreno[^0-9]*(\d{3})/), mali = gpu.match(/mali-([gt])(\d+)/);
+  const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+  const weakGpu = (adreno && +adreno[1] < 640) || (mali && (mali[1] === 't' || +mali[2] < 77)) || /powervr|sgx|ge8320/.test(gpu);
+  const strongGpu = (adreno && +adreno[1] >= 730) || (mali && mali[1] === 'g' && +mali[2] >= 710) || /immortalis|apple/.test(gpu);
+  return strongGpu && !weakDevice ? 'high' : weakGpu || weakDevice ? 'low' : 'mid';
+})();
+const Q = { tier: TIER, ...{ high: { dprMax: 2, shadow: 2048 }, mid: { dprMax: 1.75, shadow: 1536 }, low: { dprMax: 1.5, dprStart: 1.3, shadow: 1024 } }[TIER], dprMin: 1, fps: 0 };
+Q.dpr = Math.min(devicePixelRatio || 1, Q.dprStart || Q.dprMax);
+let awakeUntil = 0; // see wake() below
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Q.dpr);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.NoToneMapping; // tone mapping greys out pure colours
@@ -67,7 +100,7 @@ Object.assign(controls, { enablePan: false, enableDamping: true, dampingFactor: 
 // The sun turns with the camera, so every side is lit when you look at it.
 const sun = new THREE.DirectionalLight('#ffffff', 2.15);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(Q.shadow, Q.shadow);
 Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 8, bottom: -6, near: 1, far: 40 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
@@ -79,7 +112,12 @@ scene.add(floor);
 
 // A little of its own colour as light keeps the shaded sides vivid instead of grey.
 const GLOW = 0.16;
-const glossy = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, specularIntensity: 0.5, clearcoat: 1, clearcoatRoughness: 0.1, emissive: color, emissiveIntensity: GLOW });
+/* Glossy toy plastic. On flagship GPUs it is a clearcoat material; on other phones the same colours with
+   a plain glossy finish, which looks nearly the same at this size but shades ~30% faster (the parts
+   cover most of the screen, so their shading is the biggest cost while turning the model). */
+const glossy = (color) => TIER === 'high'
+  ? new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, specularIntensity: 0.5, clearcoat: 1, clearcoatRoughness: 0.1, emissive: color, emissiveIntensity: GLOW })
+  : new THREE.MeshStandardMaterial({ color, roughness: 0.32, emissive: color, emissiveIntensity: GLOW });
 
 function visibleGeometry(p) {
   const s = p.size;
@@ -121,6 +159,9 @@ const steel = new THREE.MeshStandardMaterial({ color: '#d4dbe5', metalness: 0.9,
 const capMats = COLORS.map(([col]) => glossy(col));
 const slotMats = COLORS.map(([, e]) => new THREE.MeshStandardMaterial({ color: e, roughness: 0.6 }));
 const holeGeo = new THREE.CircleGeometry(0.13, 20).rotateX(-Math.PI / 2);
+// one material per part colour, reused (a new one per removed screw used to pile up level after level)
+const holeMats = new Map();
+const holeMat = (c) => { if (!holeMats.has(c)) holeMats.set(c, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(0.28) })); return holeMats.get(c); };
 
 function makeScrew(id, color) {
   const g = new THREE.Group(), cap = new THREE.Mesh(capGeo, capMats[color]), cross = new THREE.Mesh(crossGeo, slotMats[color]);
@@ -129,6 +170,31 @@ function makeScrew(id, color) {
   g.add(cap, cross);
   g.traverse((o) => (o.userData.screw = id));
   return g;
+}
+
+/* Level screws are drawn as instances: one draw for every cap of a colour and one for every cross,
+   instead of two draws per screw (and one more per screw in the shadow pass). A level with 80 screws
+   went from ~240 draws per frame to ~30, which is what made big levels stutter on mid-range phones.
+   Each screw keeps its own invisible meshes, so moving, picking and animations work as before. */
+const SCREW_CAP = 160;
+const screwInst = COLORS.map((_, c) => {
+  const cap = new THREE.InstancedMesh(capGeo, capMats[c], SCREW_CAP), cross = new THREE.InstancedMesh(crossGeo, slotMats[c], SCREW_CAP);
+  cap.castShadow = true;
+  for (const m of [cap, cross]) { m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
+  return { cap, cross };
+});
+const onStage = (o) => { for (; o; o = o.parent) { if (o === scene) return true; if (!o.visible) return false; } return false; };
+function syncScrews() {
+  for (const s of screwInst) s.cap.count = s.cross.count = 0;
+  scene.updateMatrixWorld();
+  for (const g of screwMesh) {
+    if (!onStage(g)) continue;
+    const s = screwInst[g.userData.color];
+    if (s.cap.count >= SCREW_CAP) continue;
+    s.cap.setMatrixAt(s.cap.count++, g.children[0].matrixWorld);
+    s.cross.setMatrixAt(s.cross.count++, g.children[1].matrixWorld);
+  }
+  for (const s of screwInst) s.cap.instanceMatrix.needsUpdate = s.cross.instanceMatrix.needsUpdate = true;
 }
 
 // ---------- Boxes, lids and caps: small pictures rendered once from real 3D ----------
@@ -304,6 +370,7 @@ function clearModel() {
 }
 
 function showModel(n, g) {
+  wake();
   clearModel();
   number = n;
   level = levels[n - 1];
@@ -335,6 +402,9 @@ function showModel(n, g) {
   });
   screwMesh = level.screws.map((s, id) => {
     const q = makeScrew(id, level.colors[id]);
+    // drawn through the per-colour instanced meshes (syncScrews); these stay for position and tap tests
+    q.children.forEach((c) => (c.visible = false));
+    q.userData.color = level.colors[id];
     q.position.set(s[0], s[1], s[2]);
     q.quaternion.setFromUnitVectors(up, tmp.set(s[3], s[4], s[5]));
     partMesh[level.part[id]].add(q);
@@ -358,7 +428,7 @@ function showModel(n, g) {
 
 function hole(id) {
   const s = level.screws[id], m = partMesh[level.part[id]];
-  const h = new THREE.Mesh(holeGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(parts[level.part[id]].color).multiplyScalar(0.28) }));
+  const h = new THREE.Mesh(holeGeo, holeMat(parts[level.part[id]].color));
   h.userData = { own: false, part: level.part[id] };
   h.position.set(s[0] + s[3] * 0.022, s[1] + s[4] * 0.022, s[2] + s[5] * 0.022);
   h.quaternion.setFromUnitVectors(up, tmp.set(s[3], s[4], s[5]));
@@ -622,6 +692,7 @@ function takeOut(id, ev) {
 }
 
 function tap(id) {
+  wake();
   if (ended || screen !== 'game') return;
   const ev = game.tap(id);
   if (!ev) {
@@ -648,6 +719,7 @@ function tap(id) {
 }
 
 function flash(m) {
+  wake();
   const mine = run, t0 = performance.now();
   m.material.emissive.set('#ffffff');
   const fade = (t) => {
@@ -662,6 +734,7 @@ function flash(m) {
 
 /** One screw left: the part swings on it and sags a little. */
 function loosen(p) {
+  wake();
   if (level.held[p] & game.alive) return;
   const id = level.part.findIndex((q, s) => q === p && !game.out[s]), m = partMesh[p], s = level.screws[id];
   m.updateMatrixWorld(true);
@@ -675,6 +748,7 @@ function loosen(p) {
 }
 
 function drop(p) {
+  wake();
   const m = partMesh[p], out = new THREE.Vector3();
   swinging.delete(p);
   level.screws.forEach((s, id) => { if (level.part[id] === p) out.add(tmp.set(s[3], s[4], s[5]).transformDirection(m.matrixWorld)); });
@@ -820,6 +894,7 @@ function pick(x, y) {
 
 // ---------- Frame ----------
 function resize() {
+  wake();
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -827,6 +902,33 @@ function resize() {
   reframe();
 }
 addEventListener('resize', resize);
+
+/* Render on demand. A puzzle board is still most of the time, but it used to be drawn 60 times a second
+   anyway, which keeps a phone's GPU at full load, heats it up and makes it throttle (the lag felt on
+   mid-range phones). Now the game screen is drawn only while something moves: a turn of the model,
+   a screw coming out, parts falling, a peek, or for a moment after any touch. */
+function wake(sec = 2.5) { awakeUntil = Math.max(awakeUntil, performance.now() + sec * 1000); }
+addEventListener('pointerdown', () => wake(), { passive: true });
+addEventListener('pointerup', () => wake(), { passive: true });
+document.addEventListener('visibilitychange', () => wake());
+
+/* Dynamic resolution: if drawing frames back to back takes longer than the 60 fps budget, step the
+   resolution down a little; ease it back up after a long smooth stretch, never above where it slipped. */
+const perf = { ema: 16.7, slow: 0, calm: 0, ceil: Q.dprMax, n: 0, t: 0, last: 0 };
+function setDpr(v) {
+  v = Math.round(Math.min(Math.max(v, Q.dprMin), perf.ceil, devicePixelRatio || 1) * 20) / 20;
+  if (Math.abs(v - Q.dpr) < 0.01) return;
+  Q.dpr = v; renderer.setPixelRatio(v); resize();
+}
+function watchPerf(now) {
+  const ms = now - perf.last; perf.last = now;
+  if (ms > 40 * 3) return; // first frame after an idle stretch: not a measurement
+  perf.n++; perf.t += ms;
+  if (perf.t > 1000) { Q.fps = Math.round(perf.n * 1000 / perf.t); perf.n = perf.t = 0; }
+  perf.ema += (ms - perf.ema) * 0.1;
+  if (perf.ema > 18.2) { perf.calm = 0; if (++perf.slow > 30) { perf.slow = 0; perf.ceil = Math.min(perf.ceil, Q.dpr); setDpr(Q.dpr - 0.1); } }
+  else if (perf.ema < 16.2) { perf.slow = 0; if (++perf.calm > 600) { perf.calm = 0; if (Q.dpr + 0.05 < perf.ceil) setDpr(Q.dpr + 0.05); } }
+}
 
 const clock = new THREE.Clock(), turn = new THREE.Quaternion();
 function tick() {
@@ -852,7 +954,7 @@ function tick() {
     renderer.render(scene, camera);
     return;
   }
-  controls.update();
+  if (controls.update()) wake(0.4);
   if (screen === 'menu') driftDecor(now);
   const az = controls.getAzimuthalAngle() - 0.55;
   sun.position.set(Math.sin(az) * 9, span.mid + 15, Math.cos(az) * 9);
@@ -885,10 +987,15 @@ function tick() {
     if (f.t > 1.9) model?.remove(f.m);
     return f.t <= 1.9;
   });
+  const busy = leaving.length || shaking.length || swinging.size || falling.length || peeking.size;
+  if (screen === 'game' && !busy && performance.now() > awakeUntil) { perf.last = 0; return; }
+  watchPerf(performance.now());
+  syncScrews();
   renderer.render(scene, camera);
 }
 
 // ---------- Start ----------
+for (const s of screwInst) scene.add(s.cap, s.cross);
 makeSprites();
 resize();
 tick();
@@ -898,4 +1005,4 @@ save.unlocked = Math.min(LEVELS, Math.max(1, save.unlocked | 0));
 go('menu');
 setTimeout(reframe, 60);
 // For testing only.
-window.__bp = { get game() { return game; }, get level() { return level; }, get levels() { return levels; }, get screen() { return screen; }, save, start, go, tap, pick, controls, camera, screenOf, renderer, scene, frame, screwMesh: () => screwMesh };
+window.__bp = { get game() { return game; }, get level() { return level; }, get levels() { return levels; }, get screen() { return screen; }, save, start, go, tap, pick, controls, camera, screenOf, renderer, scene, frame, Q, syncScrews, get awake() { return performance.now() < awakeUntil; }, screwMesh: () => screwMesh };
