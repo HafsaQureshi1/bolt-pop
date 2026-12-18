@@ -56,14 +56,9 @@ showSound();
 const HAS_GL2 = !new URLSearchParams(location.search).has('nogl2') && (() => {
   try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
 })();
+// The "Update needed" screen itself comes from the plain script in index.html, which also runs on
+// WebViews too old to load this module at all.
 if (!HAS_GL2) {
-  const box = document.createElement('div');
-  box.setAttribute('role', 'alert');
-  box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center;background:#fff;color:#172033;font-family:Plus Jakarta Sans,system-ui,sans-serif';
-  box.innerHTML = '<div style="font-size:26px;font-weight:800">Update needed</div>'
-    + '<p style="max-width:300px;margin:0;font-size:14px;line-height:1.55;color:#56627a">This game needs a newer <b>Android System WebView</b>. Update it from the Play Store, then open the game again.</p>'
-    + '<a href="https://play.google.com/store/apps/details?id=com.google.android.webview" style="margin-top:8px;padding:15px 28px;border-radius:18px;background:#ffd400;color:#172033;font-weight:700;font-size:16px;text-decoration:none;box-shadow:0 4px 0 #e39a00">Open Play Store</a>';
-  document.body.appendChild(box);
   throw new Error('WebGL2 not available');
 }
 const canvas = $('view');

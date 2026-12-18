@@ -48,6 +48,8 @@ if (fs.existsSync(droid)) {
   // Plain white before the game's own splash.
   edit('res/values/styles.xml', (x) => {
     x = x.replace('<item name="android:background">@drawable/splash</item>', '<item name="android:background">@android:color/white</item>');
+    // the game is light: dark status/navigation icons so the clock and battery stay readable
+    if (!x.includes('windowLightStatusBar')) x = x.replace(/(<style name="AppTheme.NoActionBar" [^>]*>)/, '$1\n        <item name="android:windowLightStatusBar">true</item>');
     if (!x.includes('windowSplashScreenBackground')) x = x.replace(/(<style name="AppTheme.NoActionBarLaunch"[^>]*>)/, '$1\n        <item name="windowSplashScreenBackground">@android:color/white</item>\n        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>\n        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>');
     return x;
   });
